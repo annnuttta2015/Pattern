@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#f6efe7">
-<title>Мобильный редактор схем — DMC, XSD, подложка и пипетка</title>
+<title>Мобильный редактор схем — DMC, XSD, подложка, пипетка v6</title>
 <style>
   :root{
     --bg:#f6efe7;
@@ -41,15 +41,21 @@
     display:none;flex-direction:column;gap:8px;max-width:min(42vw,220px)
   }
   .trace-hud.show{display:flex}
+  .trace-hud.collapsed .hud-card{display:none}
+  .hud-toggle-fab{
+    align-self:flex-end;width:42px;height:42px;border-radius:14px;background:rgba(255,250,245,.97);
+    border:1px solid #e2d5cb;box-shadow:0 8px 20px rgba(64,43,32,.14);
+    display:grid;place-items:center;font-weight:900;color:var(--ink)
+  }
   .hud-card{
     background:rgba(255,250,245,.97);border:1px solid #e2d5cb;border-radius:16px;
     box-shadow:0 8px 20px rgba(64,43,32,.14);padding:8px
   }
   .hud-title{font-size:11px;font-weight:800;color:var(--muted);margin:0 0 6px 2px}
-  .hud-grid-3{display:grid;grid-template-columns:repeat(3,42px);gap:6px;justify-content:center}
+  .hud-grid-3{display:grid;grid-template-columns:repeat(3,34px);gap:6px;justify-content:center}
   .hud-grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
   .hud-btn{
-    min-height:38px;border-radius:12px;background:#fff;color:var(--ink);font-weight:800;
+    min-height:34px;border-radius:12px;background:#fff;color:var(--ink);font-weight:800;
     border:1px solid #e6d9d0;display:grid;place-items:center;padding:0 8px
   }
   .hud-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -180,6 +186,7 @@
     <div class="hint" id="hint">Двумя пальцами — масштаб</div>
 
     <div class="trace-hud" id="traceHud">
+      <button class="hud-toggle-fab" id="traceHudToggle">◱</button>
       <div class="hud-card">
         <div class="hud-title">Подложка</div>
         <div class="hud-grid-3">
@@ -518,6 +525,7 @@
   const traceHud = document.getElementById("traceHud");
   const convertWhiteThreshold = document.getElementById("convertWhiteThreshold");
   const toggleStitchesBtn = document.getElementById("toggleStitchesBtn");
+  const traceHudToggle = document.getElementById("traceHudToggle");
 
   let project = {
     title: "Новая схема",
@@ -544,6 +552,7 @@
   let traceSourceCanvas = null;
   let traceSourceCtx = null;
   let showStitches = true;
+  let traceHudCollapsed = false;
   let mode = "draw";
   let activeColor = COLORS[0];
   let scale = 18;
@@ -722,6 +731,8 @@
   function clearTrace(silent=false){
     trace = defaultTraceState();
     traceImage = null;
+    traceSourceCanvas = null;
+    traceSourceCtx = null;
     updateTraceControls();
     updateTraceHud();
     draw();
@@ -764,6 +775,7 @@
     if(keepSettings && typeof trace.visible !== "boolean") trace.visible = true;
     trace.visible = trace.visible !== false;
     traceImage = img;
+    setTraceSourceImage(img);
     updateTraceControls();
     draw();
     scheduleAutosave();
@@ -848,13 +860,31 @@
 
   function updateTraceHud(){
     const hasImage = !!trace.dataUrl;
-    if(traceHud) traceHud.classList.toggle("show", hasImage);
+    if(traceHud){
+      traceHud.classList.toggle("show", hasImage);
+      traceHud.classList.toggle("collapsed", !!traceHudCollapsed);
+    }
+    if(traceHudToggle){
+      traceHudToggle.textContent = traceHudCollapsed ? "◰" : "◱";
+      traceHudToggle.title = traceHudCollapsed ? "Развернуть панель" : "Свернуть панель";
+    }
     const traceToggle = document.getElementById("hudToggleTrace");
     if(traceToggle){
       traceToggle.classList.toggle("active", !!trace.visible);
       traceToggle.textContent = trace.visible ? "👁" : "🙈";
     }
     updateStitchToggleUI();
+  }
+
+  async function ensureTraceReady(){
+    if(trace.dataUrl && (!traceImage || !traceSourceCtx)){
+      try{
+        await applyTraceDataUrl(trace.dataUrl, true);
+      }catch(err){
+        console.warn(err);
+      }
+    }
+    return !!(trace.dataUrl && traceImage && traceSourceCtx);
   }
 
   function setTraceSourceImage(img){
@@ -953,8 +983,9 @@
     showToast(`Подобран DMC ${nearest.code}`);
   }
 
-  function convertTraceToPattern(){
-    if(!trace.dataUrl || !traceImage || !traceSourceCtx){
+  async function convertTraceToPattern(){
+    const ready = await ensureTraceReady();
+    if(!ready){
       alert("Сначала загрузи картинку для обводки.");
       return;
     }
@@ -1412,14 +1443,14 @@
 
   document.getElementById("runConvertBtn").addEventListener("click", convertTraceToPattern);
 
-  document.getElementById("hudMoveUp").addEventListener("click",()=>nudgeTrace(0,-0.5));
-  document.getElementById("hudMoveDown").addEventListener("click",()=>nudgeTrace(0,0.5));
-  document.getElementById("hudMoveLeft").addEventListener("click",()=>nudgeTrace(-0.5,0));
-  document.getElementById("hudMoveRight").addEventListener("click",()=>nudgeTrace(0.5,0));
-  document.getElementById("hudScaleDown").addEventListener("click",()=>adjustTraceScale(-0.05));
-  document.getElementById("hudScaleUp").addEventListener("click",()=>adjustTraceScale(0.05));
-  document.getElementById("hudOpacityDown").addEventListener("click",()=>adjustTraceOpacity(-0.05));
-  document.getElementById("hudOpacityUp").addEventListener("click",()=>adjustTraceOpacity(0.05));
+  document.getElementById("hudMoveUp").addEventListener("click",()=>nudgeTrace(0,-0.1));
+  document.getElementById("hudMoveDown").addEventListener("click",()=>nudgeTrace(0,0.1));
+  document.getElementById("hudMoveLeft").addEventListener("click",()=>nudgeTrace(-0.1,0));
+  document.getElementById("hudMoveRight").addEventListener("click",()=>nudgeTrace(0.1,0));
+  document.getElementById("hudScaleDown").addEventListener("click",()=>adjustTraceScale(-0.01));
+  document.getElementById("hudScaleUp").addEventListener("click",()=>adjustTraceScale(0.01));
+  document.getElementById("hudOpacityDown").addEventListener("click",()=>adjustTraceOpacity(-0.02));
+  document.getElementById("hudOpacityUp").addEventListener("click",()=>adjustTraceOpacity(0.02));
   document.getElementById("hudAutoFit").addEventListener("click", autoFitTrace);
   document.getElementById("hudCenter").addEventListener("click",()=>{
     trace.offsetCellX = 0;
@@ -1445,6 +1476,12 @@
     openSheet("traceSheet");
   });
 
+  traceHudToggle.addEventListener("click",()=>{
+    traceHudCollapsed = !traceHudCollapsed;
+    updateTraceHud();
+    saveProject(true);
+  });
+
   document.getElementById("newBtn").addEventListener("click",()=>{
     closeSheet("menuSheet");
     document.getElementById("titleInput").value=project.title;
@@ -1459,6 +1496,7 @@
     const height=clamp(parseInt(document.getElementById("heightInput").value||50,10),5,300);
     project={title,width,height,stitches:Object.create(null)};
     showStitches = true;
+    traceHudCollapsed = false;
     clearTrace(true);
     undoStack=[]; redoStack=[];
     closeSheet("newSheet");
@@ -1475,7 +1513,8 @@
       height:project.height,
       stitches:project.stitches,
       trace:getSerializedTrace(),
-      showStitches
+      showStitches,
+      traceHudCollapsed
     };
   }
 
@@ -1508,6 +1547,7 @@
         stitches:Object.assign(Object.create(null),data.stitches||{})
       };
       showStitches = data.showStitches !== false;
+      traceHudCollapsed = !!data.traceHudCollapsed;
       restoreTrace(data.trace || null);
       return true;
     }catch(err){
@@ -1835,6 +1875,7 @@ ${stitches}
         stitches:importedStitches
       };
       showStitches = data.showStitches !== false;
+      traceHudCollapsed = !!data.traceHudCollapsed;
       restoreTrace(data.trace || null);
       undoStack=[]; redoStack=[];
       centerPattern();
