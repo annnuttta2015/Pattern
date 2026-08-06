@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#f6efe7">
-<title>Мобильный редактор схем — DMC, XSD и подложка</title>
+<title>Мобильный редактор схем — DMC, XSD, подложка и пипетка</title>
 <style>
   :root{
     --bg:#f6efe7;
@@ -36,6 +36,24 @@
   .icon-btn:active,.tool:active,.color-chip:active{transform:scale(.97)}
   .workspace{position:relative;overflow:hidden;touch-action:none;background:#eee7df}
   canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  .trace-hud{
+    position:absolute;right:10px;bottom:12px;z-index:4;
+    display:none;flex-direction:column;gap:8px;max-width:min(42vw,220px)
+  }
+  .trace-hud.show{display:flex}
+  .hud-card{
+    background:rgba(255,250,245,.97);border:1px solid #e2d5cb;border-radius:16px;
+    box-shadow:0 8px 20px rgba(64,43,32,.14);padding:8px
+  }
+  .hud-title{font-size:11px;font-weight:800;color:var(--muted);margin:0 0 6px 2px}
+  .hud-grid-3{display:grid;grid-template-columns:repeat(3,42px);gap:6px;justify-content:center}
+  .hud-grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+  .hud-btn{
+    min-height:38px;border-radius:12px;background:#fff;color:var(--ink);font-weight:800;
+    border:1px solid #e6d9d0;display:grid;place-items:center;padding:0 8px
+  }
+  .hud-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .hud-small{font-size:12px}
   .hint{
     position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:2;
     background:rgba(45,40,37,.82);color:white;padding:7px 11px;border-radius:999px;font-size:12px;
@@ -46,7 +64,7 @@
     background:rgba(255,250,245,.98);border-top:1px solid var(--line);
     padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:5
   }
-  .tools{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .tools{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
   .tool{
     min-width:0;height:58px;border-radius:14px;background:#fff;color:var(--ink);
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
@@ -113,8 +131,12 @@
   .name{font-size:10px;color:var(--muted);text-align:center;line-height:1.1}
   .form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .field label{display:block;font-size:12px;color:var(--muted);margin:0 0 5px}
-  .field input{
+  .field input,.field select{
     width:100%;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:#fff;color:var(--ink)
+  }
+  .field-check{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    min-height:44px;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:12px
   }
   .wide{grid-column:1/-1}
   .actions{display:flex;gap:8px;margin-top:14px}
@@ -156,6 +178,33 @@
   <main class="workspace" id="workspace">
     <canvas id="canvas"></canvas>
     <div class="hint" id="hint">Двумя пальцами — масштаб</div>
+
+    <div class="trace-hud" id="traceHud">
+      <div class="hud-card">
+        <div class="hud-title">Подложка</div>
+        <div class="hud-grid-3">
+          <button class="hud-btn" id="hudMoveUp">↑</button>
+          <button class="hud-btn" id="hudAutoFit">⌂</button>
+          <button class="hud-btn" id="hudToggleTrace">🙈</button>
+          <button class="hud-btn" id="hudMoveLeft">←</button>
+          <button class="hud-btn" id="hudCenter">◎</button>
+          <button class="hud-btn" id="hudMoveRight">→</button>
+          <button class="hud-btn" id="hudScaleDown">−</button>
+          <button class="hud-btn" id="hudMoveDown">↓</button>
+          <button class="hud-btn" id="hudScaleUp">＋</button>
+        </div>
+      </div>
+
+      <div class="hud-card">
+        <div class="hud-title">Показ</div>
+        <div class="hud-grid-2">
+          <button class="hud-btn hud-small" id="hudOpacityDown">Прозр −</button>
+          <button class="hud-btn hud-small" id="hudOpacityUp">Прозр ＋</button>
+          <button class="hud-btn hud-small" id="hudToggleStitches">Крестики</button>
+          <button class="hud-btn hud-small" id="hudTraceSettings">Точно…</button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <footer class="bottom">
@@ -166,6 +215,7 @@
       <button class="tool" id="colorBtn"><span class="color-dot" id="activeColorDot"></span><span>Цвет</span></button>
       <button class="tool" id="zoomOut"><span class="i">−</span><span>Масштаб</span></button>
       <button class="tool" id="zoomIn"><span class="i">＋</span><span>Масштаб</span></button>
+      <button class="tool" data-mode="eyedropper"><span class="i">◉</span><span>Пипетка</span></button>
     </div>
   </footer>
 </div>
@@ -217,7 +267,10 @@
       <button id="saveBtn">💾 Сохранить на телефоне</button>
       <button id="importImageBtn">🖼 Загрузить картинку для обводки</button>
       <button id="traceSettingsBtn">🎚 Настроить подложку</button>
+      <button id="autoFitTraceBtn">🧲 Автоподогнать картинку</button>
+      <button id="toggleStitchesBtn">🧵 Показ крестиков поверх картинки</button>
       <button id="clearTraceBtn">🙈 Убрать подложку</button>
+      <button id="convertTraceBtn">🪄 Превратить картинку в схему</button>
       <button id="exportPngBtn">🖼 Экспортировать PNG</button>
       <button id="exportOxsBtn">🧵 Скачать OXS</button>
       <button id="exportXsdBtn">🧵 Скачать XSD Pattern Maker</button>
@@ -302,6 +355,45 @@
         <button class="secondary" id="resetTraceBtn">Сбросить положение</button>
         <button class="primary" data-close="traceSheet">Готово</button>
       </div>
+    </div>
+  </section>
+</div>
+
+<div class="sheet-backdrop" id="convertSheet">
+  <section class="sheet">
+    <div class="grabber"></div>
+    <h2>Превратить картинку в схему</h2>
+    <div class="notice">
+      <strong>Полуавтоматическое преобразование.</strong>
+      <p>Изображение берётся из текущей подложки. В каждой клетке выбирается ближайший цвет DMC, затем палитра сокращается до указанного количества цветов.</p>
+    </div>
+    <div class="form">
+      <div class="field">
+        <label for="convertMaxColors">Максимум цветов</label>
+        <input id="convertMaxColors" type="number" min="2" max="64" value="12">
+      </div>
+      <div class="field">
+        <label for="convertFillMode">Заполнение</label>
+        <select id="convertFillMode">
+          <option value="replace">Заменить всю схему</option>
+          <option value="empty">Только пустые клетки</option>
+        </select>
+      </div>
+      <div class="field wide">
+        <label>Опции</label>
+        <div class="field-check">
+          <span>Пропускать почти белый фон</span>
+          <input id="convertSkipWhite" type="checkbox" checked>
+        </div>
+      </div>
+      <div class="field wide">
+        <label for="convertWhiteThreshold">Порог белого фона</label>
+        <input id="convertWhiteThreshold" type="range" min="220" max="255" step="1" value="245">
+      </div>
+    </div>
+    <div class="actions">
+      <button class="secondary" data-close="convertSheet">Отмена</button>
+      <button class="primary" id="runConvertBtn">Преобразовать</button>
     </div>
   </section>
 </div>
@@ -423,6 +515,9 @@
   const traceOffsetXValue = document.getElementById("traceOffsetXValue");
   const traceOffsetYInput = document.getElementById("traceOffsetYInput");
   const traceOffsetYValue = document.getElementById("traceOffsetYValue");
+  const traceHud = document.getElementById("traceHud");
+  const convertWhiteThreshold = document.getElementById("convertWhiteThreshold");
+  const toggleStitchesBtn = document.getElementById("toggleStitchesBtn");
 
   let project = {
     title: "Новая схема",
@@ -446,6 +541,9 @@
 
   let trace = defaultTraceState();
   let traceImage = null;
+  let traceSourceCanvas = null;
+  let traceSourceCtx = null;
+  let showStitches = true;
   let mode = "draw";
   let activeColor = COLORS[0];
   let scale = 18;
@@ -604,6 +702,7 @@
     }else{
       traceInfo.textContent = "Подложка ещё не загружена.";
     }
+    updateTraceHud();
   }
 
   function getSerializedTrace(){
@@ -624,6 +723,7 @@
     trace = defaultTraceState();
     traceImage = null;
     updateTraceControls();
+    updateTraceHud();
     draw();
     scheduleAutosave();
     if(!silent) showToast("Подложка убрана");
@@ -704,6 +804,214 @@
     }
   }
 
+  function hexToRgb(hex){
+    const value = String(hex || "").replace("#","");
+    if(value.length !== 6) return {r:0,g:0,b:0};
+    return {
+      r:parseInt(value.slice(0,2),16)||0,
+      g:parseInt(value.slice(2,4),16)||0,
+      b:parseInt(value.slice(4,6),16)||0
+    };
+  }
+
+  function ensureColorRgb(color){
+    if(!color.rgb) color.rgb = hexToRgb(color.hex);
+    return color.rgb;
+  }
+
+  function nearestDmcColor(rgb, palette=COLORS){
+    let best = palette[0];
+    let bestDist = Infinity;
+    for(const color of palette){
+      const c = ensureColorRgb(color);
+      const dr = rgb.r - c.r;
+      const dg = rgb.g - c.g;
+      const db = rgb.b - c.b;
+      const dist = dr*dr + dg*dg + db*db;
+      if(dist < bestDist){
+        bestDist = dist;
+        best = color;
+      }
+    }
+    return best;
+  }
+
+  function updateStitchToggleUI(){
+    const text = showStitches ? "🧵 Крестики: видны" : "🧵 Крестики: скрыты";
+    if(toggleStitchesBtn) toggleStitchesBtn.textContent = text;
+    const hudBtn = document.getElementById("hudToggleStitches");
+    if(hudBtn){
+      hudBtn.classList.toggle("active", showStitches);
+      hudBtn.textContent = showStitches ? "Крестики" : "Без кр.";
+    }
+  }
+
+  function updateTraceHud(){
+    const hasImage = !!trace.dataUrl;
+    if(traceHud) traceHud.classList.toggle("show", hasImage);
+    const traceToggle = document.getElementById("hudToggleTrace");
+    if(traceToggle){
+      traceToggle.classList.toggle("active", !!trace.visible);
+      traceToggle.textContent = trace.visible ? "👁" : "🙈";
+    }
+    updateStitchToggleUI();
+  }
+
+  function setTraceSourceImage(img){
+    traceSourceCanvas = document.createElement("canvas");
+    traceSourceCanvas.width = img.naturalWidth || 1;
+    traceSourceCanvas.height = img.naturalHeight || 1;
+    traceSourceCtx = traceSourceCanvas.getContext("2d", {willReadFrequently:true});
+    traceSourceCtx.drawImage(img, 0, 0);
+  }
+
+  function getTraceLocalRect(){
+    if(!traceImage) return null;
+    const gridW = project.width * scale;
+    const gridH = project.height * scale;
+    const imgW = trace.naturalWidth || traceImage.naturalWidth || 1;
+    const imgH = trace.naturalHeight || traceImage.naturalHeight || 1;
+    const fitScale = Math.min(gridW / imgW, gridH / imgH);
+    const drawW = imgW * fitScale * (trace.scale || 1);
+    const drawH = imgH * fitScale * (trace.scale || 1);
+    const x = (gridW - drawW)/2 + (trace.offsetCellX || 0) * scale;
+    const y = (gridH - drawH)/2 + (trace.offsetCellY || 0) * scale;
+    return {x,y,w:drawW,h:drawH};
+  }
+
+  function autoFitTrace(){
+    if(!trace.dataUrl) return;
+    trace.scale = 1;
+    trace.offsetCellX = 0;
+    trace.offsetCellY = 0;
+    trace.visible = true;
+    updateTraceControls();
+    updateTraceHud();
+    draw();
+    scheduleAutosave();
+  }
+
+  function nudgeTrace(dx=0, dy=0){
+    if(!trace.dataUrl) return;
+    trace.offsetCellX = Number(trace.offsetCellX || 0) + dx;
+    trace.offsetCellY = Number(trace.offsetCellY || 0) + dy;
+    updateTraceControls();
+    draw();
+    scheduleAutosave();
+  }
+
+  function adjustTraceScale(delta){
+    if(!trace.dataUrl) return;
+    trace.scale = clamp(Number(trace.scale || 1) + delta, 0.25, 3);
+    updateTraceControls();
+    draw();
+    scheduleAutosave();
+  }
+
+  function adjustTraceOpacity(delta){
+    if(!trace.dataUrl) return;
+    trace.opacity = clamp(Number(trace.opacity || 0.45) + delta, 0.05, 1);
+    updateTraceControls();
+    draw();
+    scheduleAutosave();
+  }
+
+  function sampleTraceRgbAtCell(cell){
+    if(!traceImage || !traceSourceCtx) return null;
+    const localRect = getTraceLocalRect();
+    if(!localRect || localRect.w <= 0 || localRect.h <= 0) return null;
+    const localX = (cell.x + 0.5) * scale;
+    const localY = (cell.y + 0.5) * scale;
+    const u = (localX - localRect.x) / localRect.w;
+    const v = (localY - localRect.y) / localRect.h;
+    if(u < 0 || v < 0 || u > 1 || v > 1) return null;
+    const px = Math.max(0, Math.min((traceSourceCanvas.width - 1), Math.floor(u * traceSourceCanvas.width)));
+    const py = Math.max(0, Math.min((traceSourceCanvas.height - 1), Math.floor(v * traceSourceCanvas.height)));
+    const data = traceSourceCtx.getImageData(px, py, 1, 1).data;
+    return {r:data[0], g:data[1], b:data[2], a:data[3]};
+  }
+
+  function pickColorFromTraceAt(clientX, clientY){
+    if(!trace.dataUrl){
+      showToast("Сначала загрузи картинку");
+      return;
+    }
+    const cell = screenToCell(clientX, clientY);
+    if(!cell){
+      showToast("Тапни по клетке");
+      return;
+    }
+    const rgb = sampleTraceRgbAtCell(cell);
+    if(!rgb){
+      showToast("Точка вне картинки");
+      return;
+    }
+    const nearest = nearestDmcColor(rgb);
+    activeColor = nearest;
+    renderPalette();
+    updateHeader();
+    showToast(`Подобран DMC ${nearest.code}`);
+  }
+
+  function convertTraceToPattern(){
+    if(!trace.dataUrl || !traceImage || !traceSourceCtx){
+      alert("Сначала загрузи картинку для обводки.");
+      return;
+    }
+    const maxColors = clamp(parseInt(document.getElementById("convertMaxColors").value || 12, 10), 2, 64);
+    const fillMode = document.getElementById("convertFillMode").value;
+    const skipWhite = document.getElementById("convertSkipWhite").checked;
+    const whiteThreshold = parseInt(document.getElementById("convertWhiteThreshold").value || 245, 10);
+
+    const sampled = [];
+    const freq = new Map();
+
+    for(let y=0; y<project.height; y++){
+      for(let x=0; x<project.width; x++){
+        const k = key(x,y);
+        if(fillMode === "empty" && project.stitches[k]) continue;
+        const rgb = sampleTraceRgbAtCell({x,y});
+        if(!rgb || rgb.a === 0) continue;
+        if(skipWhite && rgb.r >= whiteThreshold && rgb.g >= whiteThreshold && rgb.b >= whiteThreshold) continue;
+        const nearest = nearestDmcColor(rgb);
+        sampled.push({x,y,rgb,code:nearest.code});
+        freq.set(nearest.code, (freq.get(nearest.code)||0) + 1);
+      }
+    }
+
+    if(!sampled.length){
+      alert("Не удалось получить клетки из картинки. Возможно, подложка не попадает в схему.");
+      return;
+    }
+
+    const topCodes = [...freq.entries()]
+      .sort((a,b)=>b[1]-a[1])
+      .slice(0, maxColors)
+      .map(entry=>entry[0]);
+
+    const reducedPalette = topCodes
+      .map(code => COLORS.find(c => c.code === code))
+      .filter(Boolean);
+
+    const nextStitches = fillMode === "replace"
+      ? Object.create(null)
+      : Object.assign(Object.create(null), project.stitches);
+
+    for(const item of sampled){
+      const best = nearestDmcColor(item.rgb, reducedPalette.length ? reducedPalette : COLORS);
+      nextStitches[key(item.x,item.y)] = {code:best.code, name:best.name, hex:best.hex};
+    }
+
+    project.stitches = nextStitches;
+    undoStack = [];
+    redoStack = [];
+    updateHeader();
+    draw();
+    saveProject(true);
+    closeSheet("convertSheet");
+    showToast(`Готово: ${Object.keys(project.stitches).length} крестиков`);
+  }
+
   function resizeCanvas(){
     const r = workspace.getBoundingClientRect();
     canvas.width = Math.round(r.width * dpr);
@@ -761,21 +1069,23 @@
     const startY = clamp(Math.floor((-offsetY)/scale), 0, project.height);
     const endY = clamp(Math.ceil((h-offsetY)/scale), 0, project.height);
 
-    for(const [k, stitch] of Object.entries(project.stitches)){
-      const [x,y] = k.split(",").map(Number);
-      if(x < startX || x >= endX || y < startY || y >= endY) continue;
-      const px = offsetX + x*scale;
-      const py = offsetY + y*scale;
-      const pad = Math.max(1.2, scale*0.14);
-      ctx.strokeStyle = stitch.hex;
-      ctx.lineWidth = Math.max(1.8, scale*0.18);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(px+pad, py+pad);
-      ctx.lineTo(px+scale-pad, py+scale-pad);
-      ctx.moveTo(px+scale-pad, py+pad);
-      ctx.lineTo(px+pad, py+scale-pad);
-      ctx.stroke();
+    if(showStitches){
+      for(const [k, stitch] of Object.entries(project.stitches)){
+        const [x,y] = k.split(",").map(Number);
+        if(x < startX || x >= endX || y < startY || y >= endY) continue;
+        const px = offsetX + x*scale;
+        const py = offsetY + y*scale;
+        const pad = Math.max(1.2, scale*0.14);
+        ctx.strokeStyle = stitch.hex;
+        ctx.lineWidth = Math.max(1.8, scale*0.18);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(px+pad, py+pad);
+        ctx.lineTo(px+scale-pad, py+scale-pad);
+        ctx.moveTo(px+scale-pad, py+pad);
+        ctx.lineTo(px+pad, py+scale-pad);
+        ctx.stroke();
+      }
     }
 
     ctx.lineWidth = 1;
@@ -907,6 +1217,9 @@
     if(mode==="pan"){
       const p=pointerPos(e);
       gesture={type:"pan",startX:p.x,startY:p.y,offsetX,offsetY};
+    }else if(mode==="eyedropper"){
+      gesture={type:"pick"};
+      pickColorFromTraceAt(e.clientX,e.clientY);
     }else{
       gesture={type:"paint"};
       paintAt(e.clientX,e.clientY);
@@ -1075,6 +1388,63 @@
     }
   });
 
+  document.getElementById("autoFitTraceBtn").addEventListener("click",()=>{
+    closeSheet("menuSheet");
+    autoFitTrace();
+  });
+
+  document.getElementById("toggleStitchesBtn").addEventListener("click",()=>{
+    showStitches = !showStitches;
+    updateStitchToggleUI();
+    draw();
+    saveProject(true);
+    closeSheet("menuSheet");
+  });
+
+  document.getElementById("convertTraceBtn").addEventListener("click",()=>{
+    closeSheet("menuSheet");
+    if(!trace.dataUrl){
+      alert("Сначала загрузи картинку для обводки.");
+      return;
+    }
+    openSheet("convertSheet");
+  });
+
+  document.getElementById("runConvertBtn").addEventListener("click", convertTraceToPattern);
+
+  document.getElementById("hudMoveUp").addEventListener("click",()=>nudgeTrace(0,-0.5));
+  document.getElementById("hudMoveDown").addEventListener("click",()=>nudgeTrace(0,0.5));
+  document.getElementById("hudMoveLeft").addEventListener("click",()=>nudgeTrace(-0.5,0));
+  document.getElementById("hudMoveRight").addEventListener("click",()=>nudgeTrace(0.5,0));
+  document.getElementById("hudScaleDown").addEventListener("click",()=>adjustTraceScale(-0.05));
+  document.getElementById("hudScaleUp").addEventListener("click",()=>adjustTraceScale(0.05));
+  document.getElementById("hudOpacityDown").addEventListener("click",()=>adjustTraceOpacity(-0.05));
+  document.getElementById("hudOpacityUp").addEventListener("click",()=>adjustTraceOpacity(0.05));
+  document.getElementById("hudAutoFit").addEventListener("click", autoFitTrace);
+  document.getElementById("hudCenter").addEventListener("click",()=>{
+    trace.offsetCellX = 0;
+    trace.offsetCellY = 0;
+    updateTraceControls();
+    draw();
+    scheduleAutosave();
+  });
+  document.getElementById("hudToggleTrace").addEventListener("click",()=>{
+    trace.visible = !trace.visible;
+    updateTraceControls();
+    draw();
+    scheduleAutosave();
+  });
+  document.getElementById("hudToggleStitches").addEventListener("click",()=>{
+    showStitches = !showStitches;
+    updateStitchToggleUI();
+    draw();
+    saveProject(true);
+  });
+  document.getElementById("hudTraceSettings").addEventListener("click",()=>{
+    updateTraceControls();
+    openSheet("traceSheet");
+  });
+
   document.getElementById("newBtn").addEventListener("click",()=>{
     closeSheet("menuSheet");
     document.getElementById("titleInput").value=project.title;
@@ -1088,6 +1458,7 @@
     const width=clamp(parseInt(document.getElementById("widthInput").value||50,10),5,300);
     const height=clamp(parseInt(document.getElementById("heightInput").value||50,10),5,300);
     project={title,width,height,stitches:Object.create(null)};
+    showStitches = true;
     clearTrace(true);
     undoStack=[]; redoStack=[];
     closeSheet("newSheet");
@@ -1103,7 +1474,8 @@
       width:project.width,
       height:project.height,
       stitches:project.stitches,
-      trace:getSerializedTrace()
+      trace:getSerializedTrace(),
+      showStitches
     };
   }
 
@@ -1135,6 +1507,7 @@
         height:data.height,
         stitches:Object.assign(Object.create(null),data.stitches||{})
       };
+      showStitches = data.showStitches !== false;
       restoreTrace(data.trace || null);
       return true;
     }catch(err){
@@ -1461,6 +1834,7 @@ ${stitches}
         height:data.height,
         stitches:importedStitches
       };
+      showStitches = data.showStitches !== false;
       restoreTrace(data.trace || null);
       undoStack=[]; redoStack=[];
       centerPattern();
@@ -1540,6 +1914,7 @@ ${stitches}
   loadSaved();
   updateHeader();
   updateTraceControls();
+  updateStitchToggleUI();
   requestAnimationFrame(()=>{
     resizeCanvas();
     centerPattern();
